@@ -9,7 +9,6 @@ using System.Threading;
 using Builder.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Console;
 
 namespace Builder;
 
@@ -112,7 +111,7 @@ public class Program
 
         private SimpleConsoleLogger CreateLoggerImplementation(string name)
         {
-            return new SimpleConsoleLogger(name, FilterEvents, false);
+            return new SimpleConsoleLogger(FilterEvents);
         }
 
         private bool FilterEvents(string logger, LogLevel logLevel)
@@ -123,7 +122,7 @@ public class Program
         public void Dispose() { }
     }
 
-    public class SimpleConsoleLogger : ConsoleLogger
+    public class SimpleConsoleLogger : ILogger
     {
         private static readonly Dictionary<LogLevel, string> LogLevelDisplayNames = new Dictionary<LogLevel, string>
         {
@@ -137,10 +136,25 @@ public class Program
 
         private static readonly object PrintLock = new object();
 
-        public SimpleConsoleLogger(string name, Func<string, LogLevel, bool> filter, bool includeScopes)
-                : base(name, filter, includeScopes) { }
+        private readonly Func<string, LogLevel, bool> _filter;
 
-        public override void WriteMessage(LogLevel logLevel, string logName, int eventId, string message, Exception exception)
+        public SimpleConsoleLogger(Func<string, LogLevel, bool> filter)
+        {
+            _filter = filter;
+        }
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+
+        public bool IsEnabled(LogLevel logLevel) => _filter(null, logLevel);
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+                                Exception exception, Func<TState, Exception, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                WriteMessage(logLevel, formatter(state, exception), exception);
+        }
+
+        private void WriteMessage(LogLevel logLevel, string message, Exception exception)
         {
             var sb = new StringBuilder();
             sb.Append("[");
@@ -159,6 +173,12 @@ public class Program
                 if (logLevel >= LogLevel.Warning) System.Console.Error.WriteLine(sb.ToString());
                 else System.Console.WriteLine(sb.ToString());
             }
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new NullScope();
+            public void Dispose() { }
         }
     }
 }
